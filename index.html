@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>ESCAPE: THE LAST ROUTE</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#050607;color:#fff;font-family:Inter,Arial,sans-serif}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#menu,#modal,#end{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 35%,#243039,#050607 70%);text-align:center}
+.panel{width:min(560px,90vw);padding:30px;border:1px solid #46515a;border-radius:20px;background:#080b0ddd;box-shadow:0 25px 100px #000}
+.logo{font-size:clamp(42px,10vw,78px);font-weight:1000;letter-spacing:8px}.sub{letter-spacing:5px;color:#8f9aa1}
+button{background:#f2f2ef;color:#111;border:0;border-radius:12px;padding:12px 18px;font-weight:900;cursor:pointer;margin:5px}
+button.secondary{background:#222a2f;color:#fff;border:1px solid #53606a}
+button:disabled{opacity:.3}.choices{display:flex;justify-content:center;flex-wrap:wrap;margin:15px}
+.face{width:70px;height:70px;border-radius:50%;padding:0;background:#1c252a;color:#fff;border:1px solid #68747b}
+.face.selected{outline:3px solid #fff}.gender.selected{background:#fff;color:#111}
+#hud{position:fixed;top:14px;left:16px;right:16px;z-index:5;display:flex;justify-content:space-between;pointer-events:none;text-shadow:0 2px 8px #000}
+#hud b{letter-spacing:2px}#objective{position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:5;padding:9px 14px;border-radius:12px;background:#0009;font-size:13px;max-width:70vw;text-align:center}
+#interact{position:fixed;right:22px;bottom:28px;z-index:8;border-radius:50%;width:82px;height:82px;font-size:12px}
+#joystick{position:fixed;left:22px;bottom:24px;width:120px;height:120px;border-radius:50%;background:#ffffff12;border:1px solid #ffffff38;z-index:8;touch-action:none}
+#knob{position:absolute;left:37px;top:37px;width:46px;height:46px;border-radius:50%;background:#ffffff3b}
+#look{position:fixed;right:125px;bottom:24px;width:120px;height:120px;z-index:7;touch-action:none}
+#modal{display:none;background:#000b}.modalbox{width:min(500px,90vw);background:#0b0f12;border:1px solid #66727a;border-radius:18px;padding:25px;box-shadow:0 20px 100px #000}.modalbox h2{margin-top:0}.clue{font-family:Georgia,serif;background:#e9dfc8;color:#222;padding:20px;text-align:left;transform:rotate(-1deg);margin:15px 0}.timerDanger{color:#ff7b7b}
+#toast{position:fixed;left:50%;bottom:135px;transform:translateX(-50%);z-index:10;background:#07090acc;padding:12px 18px;border-radius:12px;display:none}
+#fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:19;transition:opacity .35s}
+.small{font-size:12px;color:#9aa4aa;line-height:1.5}
+.hidden{display:none!important}
+</style></head>
+<body>
+<div id="menu"><div class="panel">
+<div class="logo">ESCAPE</div><div class="sub">THE LAST ROUTE</div>
+<p>50 rooms. 5 phases. No easy mode.</p>
+<div><button class="gender" data-g="boy">BOY</button><button class="gender" data-g="girl">GIRL</button></div>
+<div id="faces" class="choices"></div><div id="picked" class="small">Choose a character.</div>
+<button id="start" disabled>START THE NIGHT</button>
+<p class="small">Third-person mobile prototype • joystick to move • drag the right side to look • INTERACT to inspect.</p>
+</div></div>
+<div id="hud"><div><b id="phase">PHASE 1 • ROOM 1</b><br><span id="story">THE WAKE-UP</span></div><div id="clock">10:00</div></div>
+<div id="objective">Find the first clue.</div><button id="interact" disabled>INTERACT</button>
+<div id="joystick"><div id="knob"></div></div><div id="look"></div><div id="toast"></div><div id="fade"></div>
+<div id="modal"><div class="modalbox" id="modalbox"></div></div>
+<div id="end"><div class="panel"><div class="logo" id="endTitle">ESCAPED</div><p id="endText"></p><button onclick="location.reload()">RESTART</button></div></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.min.js"></script>
+<script>
+const story=[
+["THE WAKE-UP","You wake beneath emergency lights. A stranger says they were brought here too."],
+["FALSE SIGNAL","The facility gives two routes. One is faster. Neither is honest."],
+["THE WATCHERS","Cameras follow your movement. Someone is learning how you think."],
+["THE COLLAPSE","Power fails. The rooms begin changing around you."],
+["THE LAST ROUTE","Everything you learned points to one final door."]
+];
+let gender=null,face=null,room=1,phase=1,seconds=600,running=false,clue=false,choice=false,door=false;
+const faces=document.getElementById('faces'),picked=document.getElementById('picked'),start=document.getElementById('start');
+document.querySelectorAll('.gender').forEach(b=>b.onclick=()=>{gender=b.dataset.g;document.querySelectorAll('.gender').forEach(x=>x.classList.toggle('selected',x===b));faces.innerHTML='';for(let i=1;i<=5;i++){let q=document.createElement('button');q.className='face';q.textContent=i;q.onclick=()=>{face=i;document.querySelectorAll('.face').forEach(x=>x.classList.remove('selected'));q.classList.add('selected');picked.textContent=`${gender.toUpperCase()} • FACE ${i}`;start.disabled=false};faces.appendChild(q)}});
+
+let scene,camera,renderer,avatar,roomGroup,npc,objects=[],clock3=new THREE.Clock(),yaw=0,pitch=0;
+function init3D(){
+ scene=new THREE.Scene();scene.background=new THREE.Color(0x07090a);scene.fog=new THREE.Fog(0x07090a,7,26);
+ camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.05,100);renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);document.body.insertBefore(renderer.domElement,document.body.firstChild);
+ scene.add(new THREE.HemisphereLight(0x9aa8b0,0x111111,1.0));let l=new THREE.PointLight(0xb9d7ff,18,18);l.position.set(0,4,1);scene.add(l);
+ buildAvatar();buildRoom();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+ requestAnimationFrame(loop);
+}
+function mat(c,rough=1){return new THREE.MeshStandardMaterial({color:c,roughness:rough,metalness:.05})}
+function box(w,h,d,c,x,y,z){let m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c));m.position.set(x,y,z);roomGroup.add(m);objects.push(m);return m}
+function buildAvatar(){avatar=new THREE.Group();let skin=[0xd19a76,0x8d5b3d,0xe0b08e,0x6b402b,0xc78464][(face||1)-1];let body=mat(gender==='girl'?0x6c4b73:0x304d63),sm=mat(skin),hair=mat(0x161413);let torso=new THREE.Mesh(new THREE.CapsuleGeometry(.34,.75,5,10),body);torso.position.y=1.05;avatar.add(torso);let head=new THREE.Mesh(new THREE.SphereGeometry(.34,16,12),sm);head.position.y=1.82;avatar.add(head);let h=new THREE.Mesh(new THREE.SphereGeometry(.36,16,10,0,Math.PI*2,0,Math.PI*.58),hair);h.position.y=1.94;avatar.add(h);for(let s of [-.18,.18]){let leg=new THREE.Mesh(new THREE.BoxGeometry(.16,.65,.18),body);leg.position.set(s,.45,0);avatar.add(leg)}avatar.position.set(0,0,5);scene.add(avatar)}
+function buildRoom(){
+ if(roomGroup)scene.remove(roomGroup);roomGroup=new THREE.Group();scene.add(roomGroup);objects=[];
+ box(14,.3,18,0x262b2e,0,0,-1);box(14,6,.3,0x171b1d,0,3,-10);box(.3,6,18,0x1b2022,-7,3,-1);box(.3,6,18,0x1b2022,7,3,-1);
+ // ceiling strips
+ for(let z=-9;z<8;z+=3){let light=box(2,.08,.25,0x9db6c4,0,5.8,z);light.material.emissive=new THREE.Color(0x506875);light.material.emissiveIntensity=1}
+ // exit door and interactive objects
+ let d=box(2.2,3.4,.3,0x343b3f,0,1.7,-9.8);d.userData.exit=true;
+ let clueObj=box(.8,.9,.8,0x7b6651,-3,0.55,-2);clueObj.userData.clue=true;
+ let desk=box(2,.9,1,0x40352e,3,.45,-2);desk.userData.npc=true;
+ let cam=box(.35,.25,.35,0x111,4,4.7,-5);cam.userData.watch=true;
+ npc=new THREE.Group();let nm=new THREE.Mesh(new THREE.CapsuleGeometry(.3,.7,5,8),mat(0x5a5960));nm.position.y=.9;npc.add(nm);let nh=new THREE.Mesh(new THREE.SphereGeometry(.3,12,10),mat(0xc48c6e));nh.position.y=1.65;npc.add(nh);npc.position.set(3,0,-1.2);scene.add(npc);
+ document.getElementById('story').textContent=story[phase-1][0];document.getElementById('phase').textContent=`PHASE ${phase} • ROOM ${room}`;clue=false;door=false;choice=false;
+ document.getElementById('objective').textContent=room===1?"Explore. Find something that does not belong.":room%3===0?"Talk to the stranger and verify the route.":"Search the room for the clue.";
+}
+function nearest(){let best=null,bd=99;for(let o of objects){let d=avatar.position.distanceTo(o.position);if(d<2.2&&d<bd){bd=d;best=o}}return best}
+function interact(){
+ let o=nearest();if(!o)return;
+ if(o.userData.clue&&!clue){showClue();return}
+ if(o.userData.npc&&!choice&&room%3===0){showChoice();return}
+ if(o.userData.exit&&clue){advance();return}
+ toast("Nothing useful yet.");beep(130,.05)
+}
+document.getElementById('interact').onclick=interact;
+function showClue(){clue=true;document.getElementById('modalbox').innerHTML=`<h2>ROOM ${room} • A NOTE</h2><div class="clue"><b>“${room===1?'The room already told you the answer. Trust what repeats.':'What you learned before is still true. The room is testing whether you remember.'}”</b></div><button id="closeM">REMEMBER</button>`;document.getElementById('modal').style.display='flex';document.getElementById('closeM').onclick=()=>{document.getElementById('modal').style.display='none';door=true;document.getElementById('objective').textContent="The route is open. Find the exit.";beep(620,.12)}}
+function showChoice(){document.getElementById('modalbox').innerHTML=`<h2>Someone is trapped</h2><p>A stranger points to the exit. “I know a faster route,” they say. You don't know whether to trust them.</p><button id="help">HELP THEM</button><button class="secondary" id="leave">LEAVE</button>`;document.getElementById('modal').style.display='flex';help.onclick=()=>{seconds-=35;choice=true;closeChoice("You helped. They hand you a symbol they remember.");};leave.onclick=()=>{seconds-=5;choice=true;closeChoice("You left. The door behind you locks.");}}
+function closeChoice(t){document.getElementById('modal').style.display='none';toast(t);door=true;document.getElementById('objective').textContent="Find the exit.";beep(740,.1)}
+function advance(){if(room>=50){finish(true);return}room++;phase=Math.ceil(room/10);seconds=Math.max(150,600-(phase-1)*45);fade(()=>{buildRoom();toast(`ROOM ${room}: ${story[phase-1][0]}`);beep(880,.12)})}
+function fade(fn){let f=document.getElementById('fade');f.style.opacity=1;setTimeout(()=>{fn();f.style.opacity=0},300)}
+function finish(win){running=false;document.getElementById('end').style.display='flex';document.getElementById('endTitle').textContent=win?'YOU FOUND THE LAST ROUTE':'THE FACILITY WON';document.getElementById('endText').textContent=win?'You survived all 50 rooms. Every choice, clue and mistake shaped the route.':'Time ran out before you reached the final route.';beep(win?880:70,.35)}
+function toast(t){let e=document.getElementById('toast');e.textContent=t;e.style.display='block';clearTimeout(window.tt);window.tt=setTimeout(()=>e.style.display='none',2400)}
+function beep(freq,d){try{let a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator(),g=a.createGain();o.frequency.value=freq;o.type='sine';g.gain.value=.04;o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+d)}catch(e){}}
+let mv={x:0,y:0},lookX=0;
+const joy=document.getElementById('joystick'),knob=document.getElementById('knob');function joyMove(e){let r=joy.getBoundingClientRect(),x=e.clientX-r.left-60,y=e.clientY-r.top-60,d=Math.hypot(x,y),m=42;if(d>m){x=x/d*m;y=y/d*m}mv.x=x/m;mv.y=y/m;knob.style.transform=`translate(${x}px,${y}px)`}joy.onpointerdown=e=>{joy.setPointerCapture(e.pointerId);joyMove(e)};joy.onpointermove=e=>{if(e.buttons)joyMove(e)};joy.onpointerup=()=>{mv.x=mv.y=0;knob.style.transform='translate(0,0)'};
+const look=document.getElementById('look');let lx=null;look.onpointerdown=e=>{lx=e.clientX;look.setPointerCapture(e.pointerId)};look.onpointermove=e=>{if(lx!==null&&e.buttons){yaw-=(e.clientX-lx)*.008;lx=e.clientX}};look.onpointerup=()=>lx=null;
+function update(dt){if(!running)return;let speed=2.6;let forward=-mv.y,side=mv.x;avatar.rotation.y=yaw;let dx=(Math.sin(yaw)*forward+Math.cos(yaw)*side)*speed*dt,dz=(Math.cos(yaw)*forward-Math.sin(yaw)*side)*speed*dt;avatar.position.x=Math.max(-6.2,Math.min(6.2,avatar.position.x+dx));avatar.position.z=Math.max(-8.7,Math.min(7.2,avatar.position.z+dz));camera.position.lerp(new THREE.Vector3(avatar.position.x-Math.sin(yaw)*4,2.8,avatar.position.z-Math.cos(yaw)*4),.14);camera.lookAt(avatar.position.x,1.2,avatar.position.z);seconds-=dt;document.getElementById('clock').textContent=`${String(Math.max(0,Math.floor(seconds/60))).padStart(2,'0')}:${String(Math.max(0,Math.floor(seconds%60))).padStart(2,'0')}`;document.getElementById('clock').classList.toggle('timerDanger',seconds<45);document.getElementById('interact').disabled=!nearest();if(seconds<=0)finish(false)}
+function loop(){let dt=Math.min(.05,clock3.getDelta());update(dt);renderer.render(scene,camera);requestAnimationFrame(loop)}
+start.onclick=()=>{document.getElementById('menu').style.display='none';running=true;init3D();toast('Find the clue. Do not trust the obvious.');}
+</script></body></html>
